@@ -1,27 +1,53 @@
+//  Assembler.cs — ассемблер: перевод текста программы в машинный код
+//  Модуль 2: Ассемблер / Дизассемблер
+//  Синтаксис исходника:
+//      ; комментарий до конца строки
+//      метка:                  — метка (своей строкой или перед командой)
+//      MOVI R0, 10             — регистры R0..R7, числа: 10, 0x0A, 0b101, -3
+//      MOVI R1, 'A'            — символьный литерал
+//      LDR  R1, [buf]          — адрес: число, метка или выражение buf+2
+//      STRR [R2], R3           — косвенная адресация
+//      IN   R1, 1 / OUT 0, R1  — порт: число 0..31
+//      .word 72, 'H', msg, 0   — слова данных (числа/символы/метки/выражения)
+//      .word "Привет", 0       — строковый литерал раскладывается по словам
+//      .org 100                — адрес размещения программы (по умолчанию 0)
+//      .equ CR, 13             — именованная константа
+//
+//  Сборка двухпроходная: 1-й проход — таблица меток, 2-й — генерация кода.
 using System.Text;
 using EmulatorCPU.Architecture;
 namespace EmulatorCPU.Assembler;
+/// <summary>Ошибка ассемблирования с указанием строки исходника.</summary>
 public sealed class AsmException(string message, int line)
     : Exception($"Строка {line}: {message}")
 {
     public int Line { get; } = line;
 }
+/// <summary>Результат сборки: машинный код, адрес загрузки и карта строк (для отладки).</summary>
 public sealed class AssemblyResult
 {
     public required ushort[] Words { get; init; }
     public required ushort Origin { get; init; }
+    /// <summary>Соответствие: адрес слова -> строка исходника (для дизассемблера/отладки).</summary>
     public required IReadOnlyDictionary<int, int> AddressToLine { get; init; }
+    /// <summary>Таблица меток: имя -> адрес.</summary>
     public required IReadOnlyDictionary<string, ushort> Labels { get; init; }
+    /// <summary>Именованные константы (.equ).</summary>
     public required IReadOnlyDictionary<string, ushort> Constants { get; init; }
+    /// <summary>Листинг: адрес, машинный код, исходная строка.</summary>
+    public string BuildListing(string source) => Listing.Render(source, this);
 }
+/// <summary>Ассемблер: текст -> машинный код (двухпроходный).</summary>
 public static class Assembler
 {
+    // Одна разобранная строка исходника (внутреннее представление).
     private sealed record ParsedLine(
         int LineNumber,
         string? Label,
         string? Mnemonic,
         string[] Operands,
         string RawText);
+    // Таблица символов: метки (адреса) + константы (.equ).
     private sealed class SymbolTable
     {
         public readonly Dictionary<string, ushort> Labels = new(StringComparer.OrdinalIgnoreCase);
@@ -31,8 +57,7 @@ public static class Assembler
         public bool Contains(string name) =>
             Labels.ContainsKey(name) || Constants.ContainsKey(name);
     }
- 
-    // Первый проход определяет адреса и константы, второй кодирует команды.
+    /// <summary>Собрать программу из текста на ассемблере.</summary>
     public static AssemblyResult Assemble(string source)
     {
         var lines = ParseLines(source);
@@ -100,16 +125,38 @@ public static class Assembler
             Constants = symbols.Constants
         };
     }
- 
-    // Разбираем строку на метку, мнемонику и операнды.
+    /// <summary>Собрать и сразу получить шестнадцатеричный текст (по слову на строку).</summary>
+    public static string AssembleToHex(string source)
+    {
+        var result = Assemble(source);
+        var sb = new StringBuilder();
+        foreach (var w in result.Words)
+            sb.AppendLine(w.ToString("X4"));
+        return sb.ToString();
+    }
+    /// <summary>Проверить исходник без генерации кода: вернуть список ошибок.</summary>
+    public static IReadOnlyList<string> Validate(string source)
+    {
+        try
+        {
+            Assemble(source);
+            return [];
+        }
+        catch (AsmException ex)
+        {
+            return [ex.Message];
+        }
+    }
     private static List<ParsedLine> ParseLines(string source)
     {
         var result = new List<ParsedLine>();
         var rawLines = source.Split('\n');
         for (int n = 0; n < rawLines.Length; n++)
         {
+            // Убираем комментарий (но не внутри строкового литерала)
             var text = StripComment(rawLines[n]).Trim();
             if (text.Length == 0) continue;
+            // Метка: отдельной строкой или перед командой ("start: MOV R0, R1")
             string? label = null;
             int colonAt = FindLabelColon(text);
             if (colonAt >= 0)
@@ -124,6 +171,7 @@ public static class Assembler
                 result.Add(new ParsedLine(n + 1, label, null, [], rawLines[n].Trim()));
                 continue;
             }
+            // Мнемоника — первое слово, дальше операнды через запятую
             int sp = text.IndexOfAny([' ', '\t']);
             string mnemonic = (sp < 0 ? text : text[..sp]).ToUpperInvariant();
             string operandsText = sp < 0 ? "" : text[(sp + 1)..];
@@ -132,8 +180,7 @@ public static class Assembler
         }
         return result;
     }
- 
-    // Точка с запятой внутри кавычек является частью литерала.
+    /// <summary>Удалить комментарий, не трогая ; внутри "строки" и 'символа'.</summary>
     private static string StripComment(string line)
     {
         bool inString = false, inChar = false;
@@ -146,6 +193,7 @@ public static class Assembler
         }
         return line;
     }
+    /// <summary>Найти двоеточие метки, не путаясь в литералах.</summary>
     private static int FindLabelColon(string text)
     {
         bool inString = false, inChar = false;
@@ -159,8 +207,7 @@ public static class Assembler
         }
         return -1;
     }
- 
-    // Разделяем операнды по запятым вне кавычек.
+    /// <summary>Разбить операнды по запятым, не разрывая строковые литералы.</summary>
     private static string[] SplitOperands(string text)
     {
         var parts = new List<string>();
@@ -189,8 +236,7 @@ public static class Assembler
         && label.All(c => char.IsLetterOrDigit(c) || c == '_');
     private static bool IsDirective(ParsedLine line, string directive) =>
         line.Mnemonic?.Equals(directive, StringComparison.OrdinalIgnoreCase) == true;
- 
-    // Размер команды нужен для вычисления адресов в первом проходе.
+    /// <summary>Размер строки в словах (для расчёта адресов меток).</summary>
     private static int SizeOf(ParsedLine line)
     {
         if (IsDirective(line, ".word"))
@@ -198,6 +244,7 @@ public static class Assembler
         var info = FindOp(line);
         return info.Words;
     }
+    /// <summary>Сколько слов займёт директива .word (строка = по слову на символ).</summary>
     private static int CountDataWords(ParsedLine line)
     {
         int total = 0;
@@ -221,8 +268,7 @@ public static class Assembler
                 line.LineNumber);
         return line.Operands;
     }
- 
-    // Директива .word записывает данные непосредственно в память.
+    /// <summary>Сгенерировать слова данных для .word (числа, символы, метки, строки).</summary>
     private static IEnumerable<ushort> EmitDataWords(ParsedLine line, SymbolTable symbols)
     {
         if (line.Operands.Length == 0)
@@ -240,8 +286,6 @@ public static class Assembler
             }
         }
     }
- 
-    // Форма операндов определяет поля первого слова и наличие второго.
     private static ushort[] EncodeInstruction(ParsedLine line, SymbolTable symbols)
     {
         var info = FindOp(line);
@@ -302,8 +346,7 @@ public static class Assembler
                 throw new AsmException($"Неизвестный формат команды {info.Mnemonic}.", ln);
         }
     }
- 
-    // Регистр кодируется тремя битами.
+    /// <summary>Регистр: R0..R7 (регистронезависимо).</summary>
     private static int ParseRegister(string text, int line)
     {
         if (text.Length == 2 && (text[0] is 'R' or 'r') && char.IsDigit(text[1]))
@@ -313,18 +356,21 @@ public static class Assembler
         }
         throw new AsmException($"Ожидался регистр R0..R7, получено '{text}'.", line);
     }
+    /// <summary>Косвенная адресация: [R0]..[R7].</summary>
     private static int ParseIndirectRegister(string text, int line)
     {
         if (text.StartsWith('[') && text.EndsWith(']'))
             return ParseRegister(text[1..^1].Trim(), line);
         throw new AsmException($"Ожидалась косвенная адресация вида [R0], получено '{text}'.", line);
     }
+    /// <summary>Адрес в квадратных скобках: [100], [0x64], [метка], [метка+2].</summary>
     private static ushort ParseAddress(string text, SymbolTable symbols, int line)
     {
         if (text.StartsWith('[') && text.EndsWith(']'))
             return ParseValue(text[1..^1].Trim(), symbols, line);
         throw new AsmException($"Ожидался адрес в квадратных скобках, получено '{text}'.", line);
     }
+    /// <summary>Порт ввода/вывода: 0..31 (число или .equ-константа).</summary>
     private static int ParsePort(string text, SymbolTable symbols, int line)
     {
         int port = symbols.Constants.TryGetValue(text, out ushort c) ? c : ParseNumber(text, line);
@@ -332,10 +378,13 @@ public static class Assembler
             throw new AsmException($"Номер порта должен быть 0..31, получено {port}.", line);
         return port;
     }
- 
-    // Значение может ссылаться на символ из первого прохода.
+    /// <summary>
+    /// Значение: число, символьный литерал ('A'), метка, константа .equ
+    /// или простое выражение вида «метка+2» / «метка-1».
+    /// </summary>
     private static ushort ParseValue(string text, SymbolTable symbols, int line)
     {
+        // Выражение: терм [+|- число]
         int plusAt = FindTopLevelSign(text);
         if (plusAt > 0)
         {
@@ -351,14 +400,18 @@ public static class Assembler
                 : throw new AsmException($"После '{sign}' ожидалось число, получено '{right}'.", line);
             return unchecked((ushort)(sign == '+' ? baseValue + delta : baseValue - delta));
         }
+        // Символьный литерал 'A'
         if (IsCharLiteral(text, out char ch))
             return ch;
+        // Метка или константа
         if (symbols.TryGet(text, out ushort value))
             return value;
+        // Число
         if (TryParseNumber(text, out int num))
             return unchecked((ushort)num);
         throw new AsmException($"Неизвестное значение или метка '{text}'.", line);
     }
+    /// <summary>Найти + или - верхнего уровня (не первый символ, не в литерале).</summary>
     private static int FindTopLevelSign(string text)
     {
         for (int i = 1; i < text.Length; i++)
@@ -366,6 +419,7 @@ public static class Assembler
                 return i;
         return -1;
     }
+    /// <summary>Символьный литерал: 'A', '\n', '\r', '\t', '\0', '\\', '\''.</summary>
     private static bool IsCharLiteral(string text, out char value)
     {
         value = '\0';
@@ -384,6 +438,7 @@ public static class Assembler
         }
         return false;
     }
+    /// <summary>Строковый литерал: "текст" с \n \r \t \0 \\ \".</summary>
     private static bool IsStringLiteral(string text, out string value)
     {
         value = "";
@@ -407,8 +462,7 @@ public static class Assembler
         value = sb.ToString();
         return true;
     }
- 
-    // Числовой префикс определяет основание системы счисления.
+    /// <summary>Число: десятичное, 0x… (шестнадцатеричное), 0b… (двоичное), 0o…, отрицательное.</summary>
     private static int ParseNumber(string text, int line) =>
         TryParseNumber(text, out int value)
             ? value
