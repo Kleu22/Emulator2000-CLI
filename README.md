@@ -122,4 +122,8 @@ dotnet run -- roundtrip
 с другими исходниками как аргумент. GitHub Actions запускает проверки при
 push и pull request.
 
-[Форматы лент](docs/TapeFormats.md) · [Сценарий защиты](docs/Defense.md)
+## Дополнительная документация
+
+- [Ассемблер и дизассемблер](docs/Assembler.md)
+- [Форматы лент](docs/TapeFormats.md)
+- [Вклад участников](docs/Contributions.md)
