@@ -96,7 +96,8 @@ public sealed class MagneticTapeStorage
     {
         if (string.IsNullOrWhiteSpace(name) || name != name.Trim() || name.IndexOfAny(['[', ']', '\r', '\n']) >= 0)
             throw new ArgumentException("Недопустимое имя блока.");
-        if (words.Length == 0) throw new ArgumentException("Блок программы пуст.");
+        if (words.Length == 0 || words.Length > EmulatorCPU.Architecture.Memory.Size)
+            throw new ArgumentException("Размер блока должен быть от 1 до 4096 слов.");
         if (_blocks.Any(block => block.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
             throw new ArgumentException($"Блок {name} уже есть на ленте.");
         _blocks.Add(new TapeBlock(name, (ushort[])words.Clone()));

@@ -12,7 +12,9 @@ public static class RoundTripTest
             .Replace("port", "31")));
         Check("32 команды", source);
         Check("Данные и адрес загрузки", ".org 100\n.word 0xFFFF, 0x0001, 0x1000");
-        foreach (var path in Directory.GetFiles(examplesDirectory, "*.asm"))
+        var paths = Directory.GetFiles(examplesDirectory, "*.asm");
+        if (paths.Length == 0) throw new InvalidOperationException("Нет ASM-примеров для проверки.");
+        foreach (var path in paths)
             Check(Path.GetFileName(path), File.ReadAllText(path));
     }
     private static void Check(string name, string source)

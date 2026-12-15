@@ -23,8 +23,6 @@ public sealed class Cpu
     /// <summary>Частота процессора в герцах (условная — для оценки времени).</summary>
     public const long ClockHz = 1_000_000;   // 1 МГц, как у ранних микроЭВМ
 
-    // ------------------------- Регистровый файл ------------------------------
-
     /// <summary>Регистры общего назначения R0..R7 (R7 = SP).</summary>
     public ushort[] R { get; } = new ushort[8];
 
@@ -46,15 +44,11 @@ public sealed class Cpu
     /// <summary>Счётчик тактов (сумма «цен» исполненных команд).</summary>
     public long Cycles { get; private set; }
 
-    // ------------------------- Внешние блоки ---------------------------------
-
     /// <summary>Оперативная память.</summary>
     public Memory Ram { get; }
 
     /// <summary>Шина ввода/вывода (порты 0..31).</summary>
     public IoBus Bus { get; }
-
-    // ------------------------- Отладка и обвязка ------------------------------
 
     /// <summary>Счётчики исполнений по каждой команде (индекс = код операции).</summary>
     private readonly long[] _opcodeStats = new long[OpTable.Count];
@@ -75,8 +69,6 @@ public sealed class Cpu
         Reset();
     }
 
-    // ============================ УПРАВЛЕНИЕ =================================
-
     /// <summary>Сброс процессора: регистры и PC в ноль, SP = вершина стека, флаги сняты.</summary>
     public void Reset()
     {
@@ -93,8 +85,6 @@ public sealed class Cpu
         IoAccesses = 0;
         Array.Clear(_opcodeStats);
     }
-
-    // ======================= ЗАГРУЗЧИК (ОП <-> код) ==========================
 
     /// <summary>Загрузить машинный код в оперативную память и сбросить CPU.</summary>
     public void LoadProgram(ushort[] words, ushort startAddress = 0)
@@ -113,8 +103,6 @@ public sealed class Cpu
             words[i] = (ushort)(bytes[i * 2] | (bytes[i * 2 + 1] << 8));
         LoadProgram(words, startAddress);
     }
-
-    // ============================ ЦИКЛ ПРОЦЕССОРА ==============================
 
     /// <summary>Выборка следующего слова по PC с инкрементом PC.</summary>
     private ushort Fetch()
@@ -328,6 +316,8 @@ public sealed class Cpu
     /// <summary>Положить слово в стек: SP = SP - 1; ОП[SP] = value.</summary>
     private void Push(ushort value)
     {
+        if (R[StackPointerReg] == 0 || R[StackPointerReg] > Memory.StackTop)
+            throw new CpuException("Переполнение стека или неверный SP.");
         ushort sp = (ushort)(R[StackPointerReg] - 1);
         R[StackPointerReg] = sp;
         Ram.Write(sp, value);
