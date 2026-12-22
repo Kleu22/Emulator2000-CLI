@@ -127,3 +127,7 @@ push и pull request.
 - [Ассемблер и дизассемблер](docs/Assembler.md)
 - [Форматы лент](docs/TapeFormats.md)
 - [Вклад участников](docs/Contributions.md)
+
+## Видеодемонстрация проекта
+
+[Смотреть видеодемонстрацию](video/demo.mp4)
