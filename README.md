@@ -130,4 +130,4 @@ push и pull request.
 
 ## Видеодемонстрация проекта
 
-[Смотреть видеодемонстрацию](video/demo.mp4)
+[Скачать видеодемонстрацию Emulator2000](video/Emulator2000-CLI-video.mp4)
